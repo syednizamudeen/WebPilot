@@ -23,21 +23,27 @@ outreach — then tracks everything in the [Twenty](https://twenty.com) CRM.
 
 ## Architecture
 
-```
-          You (dashboard http://localhost:4000)        Twenty CRM (http://localhost:3000)
-                         │                                         ▲
-                         ▼                                         │ REST API (summary only)
-              ┌─────────────────────┐   BullMQ jobs   ┌────────────┴────────┐
-              │ backend (Express 5) │ ──────────────▶ │ worker               │
-              │ API + dashboard     │   (Redis)       │ audit / AI / email / │
-              └─────────┬───────────┘                 │ CRM sync             │
-                        │ Prisma                      └──┬──────────┬────────┘
-                        ▼                                │          │
-               WebPilot PostgreSQL          private net  ▼          ▼
-                                          browser-worker       Ollama (local AI)
-                                          Playwright+Lighthouse       │
-                                                                SMTP: Mailpit (test)
-                                                                or real provider (prod)
+```mermaid
+flowchart TD
+    you(["You, in the browser"])
+    backend["<b>WebPilot backend</b><br/>API + dashboard<br/>localhost:4000"]
+    db[("WebPilot<br/>PostgreSQL")]
+    redis[("Redis<br/>job queue")]
+    worker["<b>WebPilot worker</b><br/>audits, AI, email, CRM sync"]
+    browser["<b>Browser worker</b><br/>Playwright + Lighthouse<br/>(private network)"]
+    ollama["<b>Ollama</b><br/>local AI"]
+    smtp["<b>Email server</b><br/>Mailpit (test) or<br/>real provider (production)"]
+    crm["<b>Twenty CRM</b><br/>localhost:3000"]
+
+    you --> backend
+    backend --> db
+    backend -->|adds jobs| redis
+    redis -->|BullMQ jobs| worker
+    worker --> db
+    worker --> browser
+    worker --> ollama
+    worker --> smtp
+    worker -->|summary only| crm
 ```
 
 Details: [docs/architecture.md](docs/architecture.md) · Security design: [docs/security.md](docs/security.md)
