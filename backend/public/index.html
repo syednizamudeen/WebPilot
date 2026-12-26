@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebPilot SG</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" id="skip-link" href="#main">Skip to main content</a>
+
+  <!-- Shown until /auth/me answers, so the page never flashes the wrong screen. -->
+  <div id="boot" class="boot" role="status">Loading WebPilot…</div>
+
+  <!-- Login -->
+  <div id="login-screen" class="login" hidden>
+    <form id="login-form" class="login-card" novalidate>
+      <p class="brand brand-lg"><span class="brand-mark" aria-hidden="true">W</span> WebPilot SG</p>
+      <h1>Sign in</h1>
+      <p class="help">Enter the operator password. It is the <code>OPERATOR_PASSWORD</code> value in your <code>.env</code> file. Ask whoever set up WebPilot if you don't know it.</p>
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div id="login-error" class="alert alert-bad" role="alert" hidden></div>
+      <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+    </form>
+  </div>
+
+  <!-- Application -->
+  <div id="app-shell" class="shell" hidden>
+    <header class="topbar">
+      <a class="brand" href="#/overview"><span class="brand-mark" aria-hidden="true">W</span> WebPilot SG</a>
+      <p class="test-notice" id="test-notice">
+        <strong>Test mode:</strong> approved emails go to the test inbox
+        Mailpit at <a href="http://localhost:8025" target="_blank" rel="noopener noreferrer">http://localhost:8025</a>, not to real inboxes.
+      </p>
+      <button type="button" id="logout-btn" class="btn btn-ghost">Sign out</button>
+    </header>
+    <div class="layout">
+      <nav class="sidebar" aria-label="Main">
+        <ul>
+          <li><a href="#/overview" data-nav="overview">Overview</a></li>
+          <li><a href="#/businesses" data-nav="businesses">Businesses</a></li>
+          <li><a href="#/proposals" data-nav="proposals">Proposals</a></li>
+          <li><a href="#/outreach" data-nav="outreach">Emails to approve <span class="nav-count" id="nav-outreach-count" hidden></span></a></li>
+          <li><a href="#/replies" data-nav="replies">Replies <span class="nav-count" id="nav-replies-count" hidden></span></a></li>
+          <li><a href="#/suppression" data-nav="suppression">Do-not-email list</a></li>
+          <li><a href="#/activity" data-nav="activity">Activity</a></li>
+          <li id="nav-crm" hidden><a target="_blank" rel="noopener noreferrer">Open CRM <span aria-hidden="true">↗</span><span class="sr-only">(opens in a new tab)</span></a></li>
+        </ul>
+      </nav>
+      <main id="main" class="main" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>

@@ -1,0 +1,2 @@
+business_name,website_url,industry,contact_name,business_email,phone,source_name,source_url,date_collected,notes
+Example Bakery (delete this row),bakery.example.com,Food & Beverage,Alex Tan,hello@bakery.example.com,+65 6000 0001,Business directory,https://directory.example.org/bakery,2026-12-01,Email listed on their Contact page for business enquiries

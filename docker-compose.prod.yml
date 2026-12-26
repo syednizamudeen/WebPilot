@@ -1,0 +1,38 @@
+# Production overrides for a Linux server. Use together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Differences from local development:
+#  * NODE_ENV=production (secure cookies) and TRUST_PROXY=1 (behind Caddy/nginx with HTTPS).
+#  * Ollama runs as a container on the private network (on Linux, containers cannot
+#    reach services bound to the host's 127.0.0.1).
+#  * Mailpit (fake inbox) is not started. Set DOCKER_SMTP_HOST/DOCKER_SMTP_PORT and
+#    SMTP_USER/SMTP_PASS in .env for your real email provider.
+
+x-prod-env: &prod-env
+  NODE_ENV: production
+  TRUST_PROXY: ${TRUST_PROXY:-1}
+  OLLAMA_URL: http://ollama:11434
+
+services:
+  webpilot-backend:
+    environment: *prod-env
+    depends_on:
+      ollama: { condition: service_started }
+
+  webpilot-worker:
+    environment: *prod-env
+
+  ollama:
+    container_name: webpilot-ollama
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    networks: [internal]
+
+  mailpit:
+    profiles: ["dev-only"]
+
+volumes:
+  ollama-models:

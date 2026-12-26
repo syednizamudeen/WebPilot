@@ -1,0 +1,59 @@
+# Runs the official Twenty app under WebPilot's names and settings.
+# Each service below extends one in twenty.compose.yml (Twenty's own file), so that file can be
+# replaced when Twenty is updated. If an update adds a new service there, add it here too.
+#
+#   official name -> our name
+#   server        -> twentycrm-server
+#   worker        -> twentycrm-worker
+#   db            -> twentycrm-postgres
+#   redis         -> twentycrm-redis
+
+x-twentycrm-env: &twentycrm-env
+  # Twenty's file points at "db" and "redis", so use our names instead.
+  PG_DATABASE_URL: postgres://${PG_DATABASE_USER:-postgres}:${PG_DATABASE_PASSWORD:?run scripts/setup-secrets.sh}@twentycrm-postgres:5432/${PG_DATABASE_NAME:-default}
+  REDIS_URL: redis://twentycrm-redis:6379
+
+services:
+  twentycrm-server:
+    extends: { file: twenty.compose.yml, service: server }
+    container_name: twentycrm-server
+    # Only this machine can open Twenty, never your network.
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    environment: *twentycrm-env
+    depends_on: !override
+      twentycrm-postgres: { condition: service_healthy }
+      twentycrm-redis: { condition: service_healthy }
+    # First start and updates run database migrations, which can be slow.
+    healthcheck:
+      start_period: 300s
+    networks: [twentycrm]
+
+  twentycrm-worker:
+    extends: { file: twenty.compose.yml, service: worker }
+    container_name: twentycrm-worker
+    environment: *twentycrm-env
+    depends_on: !override
+      twentycrm-postgres: { condition: service_healthy }
+      twentycrm-server: { condition: service_healthy }
+    networks: [twentycrm]
+
+  twentycrm-postgres:
+    extends: { file: twenty.compose.yml, service: db }
+    container_name: twentycrm-postgres
+    networks: [twentycrm]
+
+  twentycrm-redis:
+    extends: { file: twenty.compose.yml, service: redis }
+    container_name: twentycrm-redis
+    networks: [twentycrm]
+
+networks:
+  twentycrm:
+
+# Fixed names so the CRM data is always found, whatever the compose project is called.
+volumes:
+  db-data:
+    name: twenty_db-data
+  server-local-data:
+    name: twenty_server-local-data

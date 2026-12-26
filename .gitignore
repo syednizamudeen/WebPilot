@@ -1,0 +1,38 @@
+# ---- Secrets: never commit ----
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# ---- Dependencies / generated ----
+node_modules/
+coverage/
+.vitest/
+
+# ---- Local data (may contain prospect personal data) ----
+storage/*
+!storage/.gitkeep
+backups/
+*.dump
+*.sql
+*.sql.gz
+!backend/prisma/migrations/**/*.sql
+logs/
+*.log
+imports/
+!docs/samples/*.csv
+docs/samples/test-leads.csv
+
+# ---- OS / editor ----
+.DS_Store
+.idea/
+.vscode/
+
+# Design-checker cache (config.json is kept)
+**/.impeccable/hook.cache.json

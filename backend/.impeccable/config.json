@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "public/index.html"
+        ],
+        "createdAt": "2026-12-21T14:37:38.133Z",
+        "reason": "Claude triage: L11 is the skip link, white (#fff) on #1b2230 (~15:1) via .skip-link, overriding the generic link colour"
+      }
+    ]
+  }
+}

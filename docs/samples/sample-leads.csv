@@ -1,0 +1,7 @@
+business_name,website_url,industry,contact_name,business_email,phone,source_name,source_url,date_collected,notes
+Sunrise Bakery (Sample),bakery.example.com,Food & Beverage,Alex Tan,hello@bakery.example.com,+65 6000 0001,Sample directory,https://directory.example.org/bakery,2026-12-01,Fictional sample lead
+Harbour Dental Clinic (Sample),https://dental.example.net,Healthcare,,contact@dental.example.net,+65 6000 0002,Sample directory,https://directory.example.org/dental,2026-12-01,Fictional sample lead
+Orchid Florist (Sample),http://www.florist.example.org/shop,Retail,Sam Lee,,,Sample directory,https://directory.example.org/florist,2026-12-02,"Shows normalisation: www. and http are cleaned up"
+Lion City Tuition (Sample),tuition.example.com,Education,,info@tuition.example.com,+65 6000 0004,Sample directory,,2026-12-02,
+Sunrise Bakery Duplicate (Sample),https://www.bakery.example.com/,,,,,Sample directory,,2026-12-03,Same website as row 2 - merged instead of duplicated
+Kopi Corner (Sample),,Food & Beverage,,,,Sample directory,,2026-12-03,No website - imported without a domain

@@ -1,0 +1,303 @@
+// WebPilot SG — application database (separate from Twenty's database).
+// Twenty owns CRM records; this database owns audits, findings, proposals,
+// outreach approvals, email logs, suppression entries and maintenance tasks.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Mirrors the Twenty pipeline stages (handover §6 Phase 2).
+enum LeadStatus {
+  DISCOVERED
+  NEEDS_REVIEW
+  QUALIFIED
+  AUDIT_PENDING
+  AUDITED
+  PROPOSAL_READY
+  APPROVED_FOR_OUTREACH
+  CONTACTED
+  INTERESTED
+  NEGOTIATING
+  CUSTOMER
+  LOST
+  DO_NOT_CONTACT
+}
+
+enum AuditStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum ProposalStatus {
+  DRAFT
+  READY
+  FAILED
+  ARCHIVED
+}
+
+enum OutreachStatus {
+  PENDING_APPROVAL
+  APPROVED
+  SENDING
+  SENT
+  FAILED
+  REJECTED
+  BLOCKED
+}
+
+enum ReplyClass {
+  INTERESTED
+  QUESTION
+  NOT_INTERESTED
+  OPT_OUT
+  UNKNOWN
+}
+
+model ImportBatch {
+  id          String     @id @default(uuid())
+  fileName    String?
+  totalRows   Int        @default(0)
+  created     Int        @default(0)
+  updated     Int        @default(0)
+  needsReview Int        @default(0)
+  failed      Int        @default(0)
+  errors      Json?
+  createdAt   DateTime   @default(now())
+  businesses  Business[]
+}
+
+model Business {
+  id                 String     @id @default(uuid())
+  name               String
+  websiteUrl         String?
+  // Normalised hostname without "www." — primary de-duplication key.
+  domain             String?    @unique
+  industry           String?
+  contactName        String?
+  contactEmail       String?
+  phone              String?
+  sourceName         String?
+  sourceUrl          String?
+  collectedAt        DateTime?
+  notes              String?
+  // Why contacting this business was considered permissible (handover §6 Phase 7).
+  permissibilityNote String?
+  status             LeadStatus @default(DISCOVERED)
+  reviewReason       String?
+  twentyCompanyId    String?    @unique
+  twentyPersonId     String?    @unique
+  twentySyncedAt     DateTime?
+  twentySyncError    String?
+  importBatchId      String?
+  importBatch        ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  audits           WebsiteAudit[]
+  proposals        Proposal[]
+  outreachMessages OutreachMessage[]
+  subscriptions    Subscription[]
+  maintenanceTasks MaintenanceTask[]
+
+  @@index([status])
+  @@index([name])
+}
+
+model WebsiteAudit {
+  id                   String      @id @default(uuid())
+  businessId           String
+  business             Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  targetUrl            String
+  finalUrl             String?
+  status               AuditStatus @default(QUEUED)
+  // Prevents duplicate audits from repeated clicks / retries.
+  idempotencyKey       String?     @unique
+  technicalResults     Json?
+  performanceScore     Int?
+  accessibilityScore   Int?
+  seoScore             Int?
+  bestPracticesScore   Int?
+  overallScore         Int?
+  screenshotDesktopPath String?
+  screenshotMobilePath  String?
+  lighthouseReportPath  String?
+  // AI interpretation is stored separately from factual evidence.
+  aiAnalysis           Json?
+  aiModel              String?
+  aiError              String?
+  error                String?
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  findings  AuditFinding[]
+  proposals Proposal[]
+
+  @@index([businessId])
+  @@index([status])
+}
+
+model AuditFinding {
+  id             String       @id @default(uuid())
+  auditId        String
+  audit          WebsiteAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  // e.g. "seo", "accessibility", "performance", "mobile", "links", "content"
+  category       String
+  // Stable machine code, e.g. "missing-meta-description"
+  code           String
+  severity       Severity
+  title          String
+  evidence       Json?
+  recommendation String?
+  // "rule" (Playwright checks) or "lighthouse"
+  source         String       @default("rule")
+  createdAt      DateTime     @default(now())
+
+  @@index([auditId])
+}
+
+model Proposal {
+  id                String         @id @default(uuid())
+  businessId        String
+  business          Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  auditId           String?
+  audit             WebsiteAudit?  @relation(fields: [auditId], references: [id], onDelete: SetNull)
+  // Package code and price come from backend config, never from AI.
+  packageCode       String
+  monthlyPriceCents Int
+  currency          String         @default("SGD")
+  scope             Json
+  summary           String?
+  content           Json?
+  status            ProposalStatus @default(DRAFT)
+  pdfPath           String?
+  aiModel           String?
+  error             String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  outreachMessages OutreachMessage[]
+
+  @@index([businessId])
+}
+
+model OutreachMessage {
+  id                 String         @id @default(uuid())
+  businessId         String
+  business           Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  proposalId         String?
+  proposal           Proposal?      @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  recipientEmail     String
+  recipientName      String?
+  subject            String
+  bodyText           String
+  contactSource      String?
+  permissibilityNote String?
+  status             OutreachStatus @default(PENDING_APPROVAL)
+  // One send per proposal+recipient; enforced at the database level.
+  idempotencyKey     String         @unique
+  blockedReason      String?
+  approvedAt         DateTime?
+  approvedBy         String?
+  rejectedAt         DateTime?
+  sentAt             DateTime?
+  providerMessageId  String?        @unique
+  error              String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  replies EmailReply[]
+
+  @@index([status])
+  @@index([recipientEmail])
+}
+
+model EmailReply {
+  id                       String           @id @default(uuid())
+  outreachMessageId        String?
+  outreachMessage          OutreachMessage? @relation(fields: [outreachMessageId], references: [id], onDelete: SetNull)
+  fromEmail                String
+  subject                  String?
+  bodyText                 String
+  inReplyTo                String?
+  providerMessageId        String?          @unique
+  classification           ReplyClass?
+  classificationConfidence Float?
+  classifiedBy             String?
+  reviewedAt               DateTime?
+  receivedAt               DateTime         @default(now())
+  createdAt                DateTime         @default(now())
+
+  @@index([fromEmail])
+}
+
+model Subscription {
+  id                String    @id @default(uuid())
+  businessId        String
+  business          Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  packageCode       String
+  monthlyPriceCents Int
+  currency          String    @default("SGD")
+  status            String    @default("active")
+  startedAt         DateTime  @default(now())
+  endedAt           DateTime?
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  maintenanceTasks MaintenanceTask[]
+}
+
+model MaintenanceTask {
+  id             String        @id @default(uuid())
+  businessId     String
+  business       Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  title          String
+  description    String?
+  status         String        @default("open")
+  dueAt          DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model ActivityLog {
+  id         String   @id @default(uuid())
+  // "operator", "api", "ai", "system", "worker"
+  actor      String
+  action     String
+  entityType String?
+  entityId   String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model SuppressionEntry {
+  id        String   @id @default(uuid())
+  // Exactly one of email / domain is set. Stored lower-case.
+  email     String?  @unique
+  domain    String?  @unique
+  reason    String
+  source    String
+  createdAt DateTime @default(now())
+}

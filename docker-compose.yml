@@ -1,0 +1,158 @@
+# WebPilot SG and Twenty CRM, started together with: docker compose up -d
+# Twenty is the unmodified open-source app, included from ./twenty.
+# Naming: our services start with "webpilot-", Twenty's with "twentycrm-". Shared third-party
+# tools (mailpit, ollama) keep their own name. container_name matches the service name.
+# Every published port is bound to 127.0.0.1 so nothing is reachable from your network.
+# Ollama runs natively on macOS and is reached at host.docker.internal:11434.
+
+name: webpilot
+
+include:
+  - path: twenty/webpilot.override.yml
+    env_file: twenty/.env
+
+x-backend-env: &backend-env
+  NODE_ENV: ${NODE_ENV:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  PORT: 4000
+  APP_BASE_URL: ${APP_BASE_URL:-http://localhost:4000}
+  TRUST_PROXY: ${TRUST_PROXY:-0}
+  WEBPILOT_API_KEY: ${WEBPILOT_API_KEY:?run scripts/setup-secrets.sh}
+  OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:?run scripts/setup-secrets.sh}
+  SESSION_SECRET: ${SESSION_SECRET:?run scripts/setup-secrets.sh}
+  UNSUBSCRIBE_SECRET: ${UNSUBSCRIBE_SECRET:?run scripts/setup-secrets.sh}
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@webpilot-postgres:5432/${POSTGRES_DB}
+  REDIS_URL: redis://webpilot-redis:6379
+  BROWSER_WORKER_URL: http://webpilot-browser-worker:4100
+  BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:?run scripts/setup-secrets.sh}
+  TWENTY_API_URL: http://twentycrm-server:3000
+  TWENTY_API_KEY: ${TWENTY_API_KEY:-}
+  TWENTY_PUBLIC_URL: ${TWENTY_PUBLIC_URL:-}
+  OLLAMA_URL: http://host.docker.internal:11434
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+  OLLAMA_TIMEOUT_MS: ${OLLAMA_TIMEOUT_MS:-120000}
+  SMTP_HOST: ${DOCKER_SMTP_HOST:-mailpit}
+  SMTP_PORT: ${DOCKER_SMTP_PORT:-1025}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-WebPilot SG}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-hello@example.com}
+  MAIL_SENDER_IDENTITY: ${MAIL_SENDER_IDENTITY:-WebPilot SG, Singapore}
+  INBOUND_WEBHOOK_TOKEN: ${INBOUND_WEBHOOK_TOKEN:?run scripts/setup-secrets.sh}
+  OUTREACH_LIVE_SENDING: ${OUTREACH_LIVE_SENDING:-false}
+  OUTREACH_DAILY_SEND_LIMIT: ${OUTREACH_DAILY_SEND_LIMIT:-10}
+  STORAGE_DIR: /app/storage
+
+services:
+  webpilot-postgres:
+    container_name: webpilot-postgres
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-webpilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/setup-secrets.sh}
+      POSTGRES_DB: ${POSTGRES_DB:-webpilot}
+    volumes:
+      - webpilot-pgdata:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [internal]
+
+  webpilot-redis:
+    container_name: webpilot-redis
+    image: redis:8-alpine
+    restart: unless-stopped
+    # BullMQ requires noeviction; AOF keeps queued jobs across restarts.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - webpilot-redisdata:/data
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+
+  # Fake SMTP server + inbox for development. No email leaves your Mac.
+  mailpit:
+    container_name: webpilot-mailpit
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    networks: [internal]
+
+  webpilot-backend:
+    container_name: webpilot-backend
+    image: webpilot-backend
+    build: ./backend
+    restart: unless-stopped
+    command: ["sh", "-c", "npx prisma migrate deploy && node src/server.js"]
+    environment: *backend-env
+    volumes:
+      - ./storage:/app/storage
+    ports:
+      - "127.0.0.1:4000:4000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      webpilot-postgres: { condition: service_healthy }
+      webpilot-redis: { condition: service_healthy }
+    networks: [internal, audit, twentycrm]
+
+  webpilot-worker:
+    container_name: webpilot-worker
+    image: webpilot-worker
+    build: ./backend
+    restart: unless-stopped
+    command: ["node", "src/workers/index.js"]
+    environment: *backend-env
+    volumes:
+      - ./storage:/app/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      webpilot-backend: { condition: service_started }
+    networks: [internal, audit, twentycrm]
+
+  # Untrusted-website browser. Never published; only the backend/worker can reach it.
+  # It is NOT on the "internal" network, so it cannot reach Postgres/Redis/Mailpit.
+  webpilot-browser-worker:
+    container_name: webpilot-browser-worker
+    image: webpilot-browser-worker
+    build: ./browser-worker
+    restart: unless-stopped
+    environment:
+      PORT: 4100
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:?run scripts/setup-secrets.sh}
+      MAX_CONCURRENCY: 1
+      AUDIT_TIMEOUT_MS: 150000
+    shm_size: "1gb"
+    mem_limit: 2g
+    cpus: 2
+    # Hardening (each setting verified with the Playwright image).
+    read_only: true
+    tmpfs:
+      - /tmp:rw,size=512m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    networks: [audit]
+
+networks:
+  internal:
+  audit:
+
+volumes:
+  webpilot-pgdata:
+  webpilot-redisdata:
